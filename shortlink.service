@@ -1,0 +1,26 @@
+[Unit]
+Description=Short Link Service
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+WorkingDirectory=/opt/short-link
+Environment="PATH=/opt/short-link/venv/bin"
+ExecStart=/opt/short-link/venv/bin/uvicorn main:app --host 127.0.0.1 --port 8000
+Restart=always
+RestartSec=10
+
+# 安全設定
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/short-link
+
+# 資源限制
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
+

@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+
+{% block title %}管理後台 - 短網址服務{% endblock %}
+
+{% block content %}
+<div class="header">
+    <h1>管理後台</h1>
+    <div>
+        <span style="margin-right: 15px;">歡迎, {{ admin_username }}</span>
+        <form method="POST" action="/admin/logout" style="display: inline;">
+            <button type="submit" class="btn">登出</button>
+        </form>
+    </div>
+</div>
+
+<div class="search-form">
+    <form method="GET" action="/admin/dashboard">
+        <input type="text" name="search" placeholder="搜索短碼或網址..." value="{{ search }}">
+        <button type="submit" class="btn">搜索</button>
+        {% if search %}
+        <a href="/admin/dashboard" class="btn">清除</a>
+        {% endif %}
+    </form>
+</div>
+
+<p>總共 <strong>{{ total_count }}</strong> 個短網址</p>
+
+{% if links %}
+<table>
+    <thead>
+        <tr>
+            <th>短碼</th>
+            <th>長網址</th>
+            <th>訪問次數</th>
+            <th>建立時間</th>
+            <th>最後訪問</th>
+            <th>操作</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for link in links %}
+        <tr>
+            <td><code>{{ link.short_code }}</code></td>
+            <td>
+                <a href="{{ link.long_url }}" target="_blank" rel="noopener noreferrer">
+                    {{ link.long_url[:50] }}{% if link.long_url|length > 50 %}...{% endif %}
+                </a>
+            </td>
+            <td>{{ link.visit_count }}</td>
+            <td>{{ link.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+            <td>
+                {% if link.last_accessed_at %}
+                    {{ link.last_accessed_at.strftime('%Y-%m-%d %H:%M:%S') }}
+                {% else %}
+                    <span style="color: #999;">尚未訪問</span>
+                {% endif %}
+            </td>
+            <td>
+                <form method="POST" action="/admin/delete/{{ link.short_code }}" style="display: inline;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <button type="submit" class="btn btn-danger" 
+                            onclick="return confirm('確定要刪除短碼 {{ link.short_code }} 嗎？')">
+                        刪除
+                    </button>
+                </form>
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+
+{% if total_pages > 1 %}
+<div class="pagination">
+    {% if page > 1 %}
+    <a href="/admin/dashboard?page={{ page - 1 }}{% if search %}&search={{ search }}{% endif %}">上一頁</a>
+    {% endif %}
+    
+    <span>第 {{ page }} 頁 / 共 {{ total_pages }} 頁</span>
+    
+    {% if page < total_pages %}
+    <a href="/admin/dashboard?page={{ page + 1 }}{% if search %}&search={{ search }}{% endif %}">下一頁</a>
+    {% endif %}
+</div>
+{% endif %}
+
+{% else %}
+<p style="color: #999; text-align: center; padding: 40px;">沒有找到短網址</p>
+{% endif %}
+{% endblock %}
+

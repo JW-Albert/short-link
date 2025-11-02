@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}短碼不存在 - 短網址服務{% endblock %}
+
+{% block content %}
+<div style="text-align: center; padding: 60px 20px;">
+    <h1 style="font-size: 72px; color: #667eea; margin-bottom: 20px;">404</h1>
+    <h2>短碼不存在</h2>
+    <p style="color: #666; margin: 20px 0; font-size: 18px;">
+        抱歉，短碼 <code style="background: #f5f5f5; padding: 4px 8px; border-radius: 4px;">{{ short_code }}</code> 不存在或已被刪除。
+    </p>
+    <a href="/admin" class="btn">前往管理後台</a>
+</div>
+{% endblock %}
+
