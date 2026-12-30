@@ -1,265 +1,87 @@
-# 短網址服務 (Short Link Service)
+# short-link
 
-一個基於 FastAPI 的輕量級短網址服務，支援自定義短碼、管理介面、安全防護等功能。
+給想自架短網址服務的人：以 API 送入一個長網址，服務會產生（或採用自訂的）短碼、負責轉址並記錄點擊次數，另附管理後台。以 FastAPI 與 SQLModel 撰寫，資料庫可用 SQLite 或 PostgreSQL。
 
-## 功能特色
+> **目前狀態：原型，核心功能無法使用。** 以 `requirements.txt` 的版本安裝後可以啟動，但建立短網址、轉址與後台登入都會失敗，實測結果見[限制](#限制)。程式未經公開部署審查。
 
-- 公開 API：免註冊即可建立短網址
-- 自定義短碼支援
-- 自動生成短碼
-- 訪問統計（訪問次數、最後訪問時間）
-- 管理後台（登入、列表、刪除、搜索）
-- SQLite / PostgreSQL 支援（可切換）
-- 完整的安全防護（SQL 注入、XSS、CSRF、Rate Limiting）
-- 詳細的日誌記錄
+## 快速開始
 
-## 系統需求
-
-- Python 3.11+
-- Debian 13 (或相容的 Linux 發行版)
-- SQLite (預設) 或 PostgreSQL 13+
-
-## 快速安裝
-
-### 使用安裝腳本（推薦）
+需要 Python 3.11。
 
 ```bash
-# 執行安裝腳本（需要 root 或 sudo 權限）
-sudo ./install.sh
-```
-
-腳本會自動：
-- 檢查並安裝系統依賴
-- 建立 Python 虛擬環境
-- 安裝所有 Python 套件
-- 建立 .env 檔案（包含隨機產生的密碼和金鑰）
-- 初始化資料庫
-
-**注意**：腳本會自動產生管理員密碼和 SECRET_KEY，請務必記錄下來。
-
-### 手動安裝步驟
-
-如果您偏好手動安裝，請按照以下步驟：
-
-### 1. 安裝系統依賴（Debian 13）
-
-```bash
-sudo apt update
-sudo apt install -y python3 python3-pip python3-venv build-essential libpq-dev
-```
-
-### 2. 克隆或下載專案
-
-```bash
-cd /path/to/short-link
-```
-
-### 3. 建立虛擬環境
-
-```bash
-python3 -m venv venv
-source venv/bin/activate  # Windows: venv\Scripts\activate
-```
-
-### 4. 安裝 Python 依賴
-
-```bash
+git clone https://github.com/JW-Albert/short-link.git && cd short-link
+python3.11 -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
-```
-
-### 5. 設定環境變數
-
-```bash
-cp .env.example .env
-# 編輯 .env 檔案，設定管理員帳號密碼和 SECRET_KEY
-nano .env
-```
-
-**重要**：請務必修改以下設定：
-- `ADMIN_USERNAME`: 管理員帳號
-- `ADMIN_PASSWORD`: 管理員密碼（會自動使用 bcrypt 雜湊）
-- `SECRET_KEY`: 至少 32 字元的隨機字串（用於 JWT）
-- `CSRF_SECRET_KEY`: 另一個隨機字串（用於 CSRF 保護）
-
-### 6. 初始化資料庫
-
-```bash
-# 使用 SQLite（預設）
+printf 'ADMIN_PASSWORD=change-me\nSECRET_KEY=change-me\nCSRF_SECRET_KEY=change-me\n' > .env
 python init_db.py
-
-# 或使用 PostgreSQL（需先設定 DATABASE_URL）
-export DATABASE_URL="postgresql://user:password@localhost:5432/shortlink"
-python init_db.py
+uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
-### 7. 設定外部網址
+啟動後可在 <http://localhost:8000/docs> 查看 OpenAPI 文件。`.env` 裡的三個值請換成自己的隨機字串；所有設定見 [docs/configuration.md](docs/configuration.md)。
 
-如果您使用 Cloudflare Tunnel 或其他反向代理，請在 `.env` 中設定 `BASE_URL`：
+安裝、`init_db.py` 與 `/docs` 已在 Python 3.11 上以測試用設定執行過；`uvicorn` 監聽連接埠的那一步尚未驗證。
 
-```bash
-BASE_URL=https://link.jw-albert.tw
+## 架構
+
+```mermaid
+flowchart LR
+    U[使用者] -->|POST /api/create| A[main.py<br/>路由與頻率限制]
+    V[訪客] -->|GET /短碼| A
+    M[管理員] -->|/admin| A
+    A --> S[security.py<br/>登入、CSRF、JWT]
+    A --> C[crud.py<br/>短碼產生與查詢]
+    C --> D[(SQLite 或 PostgreSQL)]
 ```
 
-這將用於產生短網址的完整 URL。如果不設定，預設為 `http://localhost:8000`。
+| 檔案 | 用途 |
+| --- | --- |
+| `main.py` | 路由、頻率限制、頁面輸出 |
+| `crud.py`、`models.py` | 資料存取、欄位與網址檢查 |
+| `security.py`、`config.py` | 登入與權杖、環境變數 |
+| `templates/` | 後台與 404 頁面 |
+| `tests/` | pytest 測試 |
 
-### 8. 啟動服務
+## 關鍵設計決策
 
-#### 開發模式
+**短碼以亂數產生，由資料庫保證唯一**
+- 問題：流水號短碼容易被依序猜出。
+- 選擇：用 `secrets` 產生 8 碼，先查是否重複，最多重試 5 次；資料庫另設唯一約束。
+- 代價：每次建立多一次查詢；兩個請求同時搶到同一短碼時，其中一個會得到 409。
 
-```bash
-# 內部監聽 localhost（對外透過 Cloudflare Tunnel）
-uvicorn main:app --reload --host 127.0.0.1 --port 8000
-```
+**轉址用 302，不用 301**
+- 問題：瀏覽器會快取 301，之後的點擊不會再經過伺服器，次數就不準。
+- 選擇：一律回 302，並在每次轉址時更新次數與最後訪問時間。
+- 代價：每次點擊都要打到伺服器並寫入資料庫。
 
-#### 生產模式（使用 systemd）
+**頻率限制放在記憶體**
+- 問題：建立短網址不需要帳號，需要基本的用量限制。
+- 選擇：以來源位址做每分鐘的滑動視窗計數，不依賴 Redis。
+- 代價：重啟後歸零，多個行程之間也不共用。
 
-```bash
-# 複製服務檔案
-sudo cp shortlink.service /etc/systemd/system/
+## 限制
 
-# 編輯服務檔案，設定正確的工作目錄和 Python 路徑
-# 注意：服務預設監聽 127.0.0.1:8000（僅本地），對外透過 Cloudflare Tunnel
-sudo nano /etc/systemd/system/shortlink.service
+以下是在 Python 3.11、`requirements.txt` 所列版本與全新 SQLite 資料庫上，以 FastAPI 測試用戶端觀察到的結果：
 
-# 啟動服務
-sudo systemctl daemon-reload
-sudo systemctl enable shortlink
-sudo systemctl start shortlink
+| 操作 | 結果 | 原因 |
+| --- | --- | --- |
+| `POST /api/create`，不帶 `short_code` | 422 | 請求模型把 `short_code` 當成必填 |
+| `POST /api/create`，帶 `short_code` | 500 | 資料庫 session 的相依注入寫法有誤 |
+| `GET /{short_code}` | 500 | 同上 |
+| `GET /admin`、`GET /health` | 404 或 500 | 被較早註冊的 `/{short_code}` 路由攔截 |
+| `POST /admin/login`，密碼正確 | 500 | `passlib` 1.7.4 與未鎖版本的 `bcrypt` 5 不相容 |
 
-# 查看狀態
-sudo systemctl status shortlink
-```
+- `pytest tests` 的結果是 21 個通過、10 個失敗，詳見 [docs/development.md](docs/development.md)。
+- `install.sh` 產生的 `.env` 會把 `DATABASE_URL` 留空，資料庫初始化會因此失敗，處理方式見 [docs/deployment.md](docs/deployment.md)。
+- PostgreSQL、Docker 映像與 systemd 服務尚未驗證。
 
+## 文件
 
-## 使用方式
-
-### API 端點
-
-#### 建立短網址
-
-```bash
-# 自動生成短碼
-curl -X POST "http://localhost:8000/api/create" \
-  -H "Content-Type: application/json" \
-  -d '{"long_url": "https://example.com/very/long/url"}'
-
-# 自定義短碼
-curl -X POST "http://localhost:8000/api/create" \
-  -H "Content-Type: application/json" \
-  -d '{"long_url": "https://example.com", "custom_code": "my-link"}'
-```
-
-#### 轉址（使用短碼）
-
-瀏覽器開啟：`http://localhost:8000/{short_code}`
-
-### 管理介面
-
-1. 訪問：`http://localhost:8000/admin`
-2. 使用 `.env` 中設定的 `ADMIN_USERNAME` 和 `ADMIN_PASSWORD` 登入
-3. 功能包括：
-   - 查看所有短網址列表
-   - 搜索短網址
-   - 查看訪問統計
-   - 刪除短網址
-
-## 環境變數說明
-
-| 變數名稱                | 說明                                                                  | 預設值                     | 必填 |
-| ----------------------- | --------------------------------------------------------------------- | -------------------------- | ---- |
-| `DATABASE_URL`          | 資料庫連線字串（留空使用 SQLite）                                     | `sqlite:///./shortlink.db` | 否   |
-| `ADMIN_USERNAME`        | 管理員帳號                                                            | `admin`                    | 是   |
-| `ADMIN_PASSWORD`        | 管理員密碼                                                            | -                          | 是   |
-| `SECRET_KEY`            | JWT 簽章金鑰                                                          | -                          | 是   |
-| `CSRF_SECRET_KEY`       | CSRF 保護金鑰                                                         | -                          | 是   |
-| `ALLOWED_DOMAINS`       | 允許的目標域名白名單（逗號分隔，留空則允許所有）                      | -                          | 否   |
-| `RATE_LIMIT_PER_MINUTE` | 每 IP 每分鐘的 API 請求限制                                           | `10`                       | 否   |
-| `LOG_LEVEL`             | 日誌等級（DEBUG, INFO, WARNING, ERROR）                               | `INFO`                     | 否   |
-| `BASE_URL`              | 外部公開網址（用於產生短網址完整 URL，例如 Cloudflare Tunnel 的網址） | `http://localhost:8000`    | 否   |
-
-## 資料庫備份與還原
-
-### SQLite
-
-```bash
-# 備份
-cp shortlink.db shortlink.db.backup
-
-# 還原
-cp shortlink.db.backup shortlink.db
-```
-
-### PostgreSQL
-
-```bash
-# 備份
-pg_dump -h localhost -U user -d shortlink > backup.sql
-
-# 還原
-psql -h localhost -U user -d shortlink < backup.sql
-```
-
-## 切換到 PostgreSQL
-
-1. 安裝 PostgreSQL：
-
-```bash
-sudo apt install -y postgresql postgresql-contrib
-```
-
-2. 建立資料庫與使用者：
-
-```bash
-sudo -u postgres psql
-```
-
-```sql
-CREATE DATABASE shortlink;
-CREATE USER shortlink_user WITH PASSWORD 'your_password';
-GRANT ALL PRIVILEGES ON DATABASE shortlink TO shortlink_user;
-\q
-```
-
-3. 設定環境變數：
-
-```bash
-export DATABASE_URL="postgresql://shortlink_user:your_password@localhost:5432/shortlink"
-```
-
-4. 執行初始化：
-
-```bash
-python init_db.py
-```
-
-## 測試
-
-執行所有測試：
-
-```bash
-pytest tests/ -v
-```
-
-執行特定測試：
-
-```bash
-pytest tests/test_api.py -v
-pytest tests/test_security.py -v
-```
-
-## 安全考量
-
-詳細的安全實作說明請參考 [SECURITY.md](SECURITY.md)。
-
-主要安全功能：
-- SQL 注入防護（使用 ORM 與參數化查詢）
-- XSS 防護（模板自動轉義）
-- CSRF 保護
-- Rate Limiting
-- 密碼雜湊（bcrypt）
-- URL 驗證與白名單
+- [設定](docs/configuration.md)
+- [部署、備份與切換 PostgreSQL](docs/deployment.md)
+- [API](docs/api.md)
+- [安全機制](docs/security.md)
+- [開發與測試](docs/development.md)
 
 ## 授權
 
-本專案採用 MIT 授權。
-
+這個 repo 沒有附授權檔，因此未授予使用、修改或散布的權利。
